@@ -16,11 +16,21 @@ object ScreenshotStore {
         current.add(path)
         capturedImagePaths.value = current
     }
-    // --- 修改開始：新增單筆刪除功能 ---
+
     fun removePath(path: String) {
         val current = capturedImagePaths.value.toMutableList()
         current.remove(path)
         capturedImagePaths.value = current
+    }
+
+    // --- 修改開始：新增替換特定路徑功能，以保持截圖時間軸順序不變 ---
+    fun replacePath(oldPath: String, newPath: String) {
+        val current = capturedImagePaths.value.toMutableList()
+        val index = current.indexOf(oldPath)
+        if (index != -1) {
+            current[index] = newPath
+            capturedImagePaths.value = current
+        }
     }
     // --- 修改結束 ---
 }

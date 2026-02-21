@@ -145,11 +145,24 @@ class FloatingScreenshotService : Service() {
                     Bitmap.Config.ARGB_8888
                 )
                 bitmap.copyPixelsFromBuffer(buffer)
-                val croppedBitmap = Bitmap.createBitmap(bitmap, 0, 0, image.width, image.height)
+
+                // 判斷是否為直式影片 (Shorts)
+                val isPortrait = image.height > image.width
+
+                // 智能微裁切：若為直式，自動切除頂部狀態列(15%)、底部文案區(20%)、右側按鈕區(15%)
+                val cropTop = if (isPortrait) (image.height * 0.15).toInt() else 0
+                val cropBottom = if (isPortrait) (image.height * 0.20).toInt() else 0
+                val cropRight = if (isPortrait) (image.width * 0.15).toInt() else 0
+
+                val cropWidth = image.width - cropRight
+                val cropHeight = image.height - cropTop - cropBottom
+
+                // 產生去雜訊後的乾淨 Bitmap
+                val smartCroppedBitmap = Bitmap.createBitmap(bitmap, 0, cropTop, cropWidth, cropHeight)
 
                 val file = File(cacheDir, "screenshot_${System.currentTimeMillis()}.jpg")
                 FileOutputStream(file).use { out ->
-                    croppedBitmap.compress(Bitmap.CompressFormat.JPEG, 70, out)
+                    smartCroppedBitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
                 }
                 onCaptured(file.absolutePath)
             } catch (e: Exception) {

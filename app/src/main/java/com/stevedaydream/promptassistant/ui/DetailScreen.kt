@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -12,6 +13,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -26,14 +28,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-// --- 修改開始：新增 Dialog 匯入 ---
 import androidx.compose.ui.window.Dialog
-// --- 修改結束 ---
 import coil.compose.AsyncImage
 import com.stevedaydream.promptassistant.api.GeminiApiManager
 import com.stevedaydream.promptassistant.api.YouTubeApiManager
@@ -45,6 +48,8 @@ import com.stevedaydream.promptassistant.utils.ScreenshotStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 
 @Composable
 fun DetailScreen(videoId: String, videoTitle: String, videoDuration: Int, onBackClick: () -> Unit) {
@@ -69,9 +74,7 @@ fun DetailScreen(videoId: String, videoTitle: String, videoDuration: Int, onBack
 
     var targetScreenshotCount by remember { mutableStateOf(6f) }
 
-    // --- 修改開始：新增預覽圖片路徑狀態 ---
     var previewImagePath by remember { mutableStateOf<String?>(null) }
-    // --- 修改結束 ---
 
     val localImagePaths by ScreenshotStore.capturedImagePaths.collectAsState()
 
@@ -149,7 +152,6 @@ fun DetailScreen(videoId: String, videoTitle: String, videoDuration: Int, onBack
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // --- 修改開始：加入「清空截圖」按鈕的 Row 排版 ---
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -162,7 +164,6 @@ fun DetailScreen(videoId: String, videoTitle: String, videoDuration: Int, onBack
                         }
                     }
                 }
-                // --- 修改結束 ---
 
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -192,7 +193,6 @@ fun DetailScreen(videoId: String, videoTitle: String, videoDuration: Int, onBack
                                             modifier = Modifier.fillMaxSize()
                                         )
 
-                                        // --- 修改開始：在截圖右上角加入單個刪除按鈕 ---
                                         Box(
                                             modifier = Modifier.fillMaxSize(),
                                             contentAlignment = Alignment.TopEnd
@@ -214,7 +214,6 @@ fun DetailScreen(videoId: String, videoTitle: String, videoDuration: Int, onBack
                                                 )
                                             }
                                         }
-                                        // --- 修改結束 ---
 
                                     } else {
                                         Text("截圖 ${index + 1}", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
@@ -328,7 +327,6 @@ fun DetailScreen(videoId: String, videoTitle: String, videoDuration: Int, onBack
         }
     }
 
-    // --- 修改開始：實作圖片預覽彈窗 (Dialog) ---
     if (previewImagePath != null) {
         Dialog(onDismissRequest = { previewImagePath = null }) {
             Card(
@@ -342,29 +340,108 @@ fun DetailScreen(videoId: String, videoTitle: String, videoDuration: Int, onBack
                     modifier = Modifier.padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("截圖詳細預覽", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Text("手動裁切去雜訊", style = MaterialTheme.typography.titleMedium)
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                    AsyncImage(
-                        model = previewImagePath,
-                        contentDescription = "Preview Image",
+                    var imgRatio by remember { mutableStateOf(1f) }
+                    LaunchedEffect(previewImagePath) {
+                        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(previewImagePath, options)
+                        if (options.outHeight > 0) {
+                            imgRatio = options.outWidth.toFloat() / options.outHeight.toFloat()
+                        }
+                    }
+
+                    var cropXRange by remember { mutableStateOf(0f..1f) }
+                    var cropYRange by remember { mutableStateOf(0f..1f) }
+
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .aspectRatio(imgRatio)
                             .clip(RoundedCornerShape(8.dp))
-                            .aspectRatio(16f / 9f),
-                        contentScale = ContentScale.Fit
-                    )
+                    ) {
+                        AsyncImage(
+                            model = previewImagePath,
+                            contentDescription = "Preview Image",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit
+                        )
+
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val width = size.width
+                            val height = size.height
+                            val left = width * cropXRange.start
+                            val right = width * cropXRange.endInclusive
+                            val top = height * cropYRange.start
+                            val bottom = height * cropYRange.endInclusive
+
+                            drawRect(color = Color.Black.copy(alpha = 0.6f), topLeft = Offset(0f, 0f), size = Size(width, top))
+                            drawRect(color = Color.Black.copy(alpha = 0.6f), topLeft = Offset(0f, bottom), size = Size(width, height - bottom))
+                            drawRect(color = Color.Black.copy(alpha = 0.6f), topLeft = Offset(0f, top), size = Size(left, bottom - top))
+                            drawRect(color = Color.Black.copy(alpha = 0.6f), topLeft = Offset(right, top), size = Size(width - right, bottom - top))
+
+                            drawRect(
+                                color = Color.Red,
+                                topLeft = Offset(left, top),
+                                size = Size(right - left, bottom - top),
+                                style = Stroke(width = 6f)
+                            )
+                        }
+                    }
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    TextButton(onClick = { previewImagePath = null }) {
-                        Text("關閉預覽")
+                    Text("水平保留範圍 (左右裁切)", style = MaterialTheme.typography.bodySmall)
+                    RangeSlider(value = cropXRange, onValueChange = { cropXRange = it })
+
+                    Text("垂直保留範圍 (上下裁切)", style = MaterialTheme.typography.bodySmall)
+                    RangeSlider(value = cropYRange, onValueChange = { cropYRange = it })
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(onClick = { previewImagePath = null }) {
+                            Text("取消", color = MaterialTheme.colorScheme.secondary)
+                        }
+                        Button(
+                            onClick = {
+                                coroutineScope.launch(Dispatchers.IO) {
+                                    val original = BitmapFactory.decodeFile(previewImagePath)
+                                    val x = (original.width * cropXRange.start).toInt().coerceIn(0, original.width)
+                                    val y = (original.height * cropYRange.start).toInt().coerceIn(0, original.height)
+                                    val w = (original.width * (cropXRange.endInclusive - cropXRange.start)).toInt().coerceAtLeast(1)
+                                    val h = (original.height * (cropYRange.endInclusive - cropYRange.start)).toInt().coerceAtLeast(1)
+
+                                    val safeW = if (x + w > original.width) original.width - x else w
+                                    val safeH = if (y + h > original.height) original.height - y else h
+
+                                    val cropped = Bitmap.createBitmap(original, x, y, safeW, safeH)
+
+                                    val newFile = File(context.cacheDir, "manual_crop_${System.currentTimeMillis()}.jpg")
+                                    FileOutputStream(newFile).use { out ->
+                                        cropped.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                                    }
+
+                                    withContext(Dispatchers.Main) {
+                                        // --- 修改開始：呼叫 replacePath 保持順序 ---
+                                        val oldPath = previewImagePath!!
+                                        ScreenshotStore.replacePath(oldPath, newFile.absolutePath)
+                                        // --- 修改結束 ---
+
+                                        previewImagePath = null
+                                        Toast.makeText(context, "手動裁切已儲存！", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        ) {
+                            Text("儲存裁切")
+                        }
                     }
                 }
             }
         }
     }
-    // --- 修改結束 ---
 }
 
 // 輔助函式保持不變
