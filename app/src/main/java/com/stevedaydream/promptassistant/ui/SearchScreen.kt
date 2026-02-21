@@ -2,23 +2,22 @@
 package com.stevedaydream.promptassistant.ui
 
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
-// --- 修改開始：新增 Material3 實驗性 API 與 Dropdown 相關匯入 ---
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.DropdownMenuItem
-// --- 修改結束 ---
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -30,170 +29,191 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// --- 修改開始：加入 OptIn 標籤以使用 ExposedDropdownMenuBox ---
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(onVideoClick: (String, String, Int) -> Unit) {
-// --- 修改結束 ---
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
     val youtubeApiManager = remember { YouTubeApiManager() }
     val settingsManager = remember { SettingsManager(context) }
     val savedYouTubeApiKey by settingsManager.youtubeApiKeyFlow.collectAsState(initial = "")
-
-    // --- 修改開始：取得搜尋歷史紀錄狀態與下拉選單展開狀態 ---
     val searchHistory by settingsManager.searchHistoryFlow.collectAsState(initial = emptyList())
-    var expanded by remember { mutableStateOf(false) }
-    // --- 修改結束 ---
 
-    var keyword by remember { mutableStateOf("") }
-    var months by remember { mutableStateOf("1") }
-    var minViews by remember { mutableStateOf("1000000") }
-
-    val videoTypes = listOf("不限", "影片", "Shorts")
-    var selectedType by remember { mutableStateOf(videoTypes[2]) }
+    // 雙模式切換：0 = 引導搜尋, 1 = 發燒探索
+    var selectedTabIndex by remember { mutableStateOf(0) }
+    val tabs = listOf("引導搜尋", "發燒探索")
 
     var searchResults by remember { mutableStateOf<List<VideoResult>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Text("尋找爆款素材", style = MaterialTheme.typography.headlineMedium)
-        Spacer(modifier = Modifier.height(16.dp))
+    Column(modifier = Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = selectedTabIndex) {
+            tabs.forEachIndexed { index, title ->
+                Tab(
+                    selected = selectedTabIndex == index,
+                    onClick = {
+                        selectedTabIndex = index
+                        hasSearched = false
+                        searchResults = emptyList()
+                    },
+                    text = { Text(title, fontWeight = FontWeight.Bold) }
+                )
+            }
+        }
 
-        // --- 修改開始：將 OutlinedTextField 包裝在 ExposedDropdownMenuBox 中以顯示歷史紀錄 ---
-        ExposedDropdownMenuBox(
-            expanded = expanded,
-            onExpandedChange = { expanded = !expanded }
-        ) {
-            OutlinedTextField(
-                value = keyword,
-                onValueChange = {
-                    keyword = it
-                    expanded = true // 輸入文字時也保持展開選單
-                },
-                label = { Text("請輸入搜尋關鍵字") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .menuAnchor(), // 必須加上這個 Modifier 讓選單定位在輸入框下方
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors()
-            )
+        Column(modifier = Modifier.padding(16.dp)) {
+            if (selectedTabIndex == 0) {
+                // --- 模式一：引導搜尋 ---
+                var keyword by remember { mutableStateOf("") }
+                var expanded by remember { mutableStateOf(false) }
+                var months by remember { mutableStateOf("1") }
+                var minViews by remember { mutableStateOf("1000000") }
 
-            // 如果有歷史紀錄，才渲染下拉選單內容
-            if (searchHistory.isNotEmpty()) {
-                ExposedDropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false }
+                // 快捷標籤
+                val quickChips = listOf("療癒寵物", "個人理財", "科技開箱", "搞笑奇聞", "旅遊 Vlog")
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
                 ) {
-                    searchHistory.forEach { historyKeyword ->
-                        DropdownMenuItem(
-                            text = { Text(historyKeyword) },
-                            onClick = {
-                                keyword = historyKeyword
-                                expanded = false
-                            }
+                    items(quickChips) { chip ->
+                        AssistChip(
+                            onClick = { keyword = chip },
+                            label = { Text(chip) }
                         )
                     }
                 }
-            }
-        }
-        // --- 修改結束 ---
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = months,
-                onValueChange = { months = it },
-                label = { Text("幾個月內 (預設1)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f)
-            )
-            OutlinedTextField(
-                value = minViews,
-                onValueChange = { minViews = it },
-                label = { Text("流量門檻 (預設100萬)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("類型：", style = MaterialTheme.typography.bodyMedium)
-            videoTypes.forEach { type ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 8.dp)) {
-                    RadioButton(
-                        selected = selectedType == type,
-                        onClick = { selectedType = type }
+                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
+                    OutlinedTextField(
+                        value = keyword,
+                        onValueChange = { keyword = it; expanded = true },
+                        label = { Text("請輸入搜尋關鍵字") },
+                        modifier = Modifier.fillMaxWidth().menuAnchor(),
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors()
                     )
-                    Text(text = type, modifier = Modifier.clickable { selectedType = type })
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Button(
-            onClick = {
-                if (savedYouTubeApiKey.isBlank()) {
-                    Toast.makeText(context, "請先至設定頁面輸入 YouTube API Key", Toast.LENGTH_SHORT).show()
-                    return@Button
-                }
-                if (keyword.isBlank()) {
-                    Toast.makeText(context, "請輸入搜尋關鍵字", Toast.LENGTH_SHORT).show()
-                    return@Button
-                }
-
-                // --- 修改開始：點擊搜尋時儲存關鍵字，並收合選單 ---
-                coroutineScope.launch { settingsManager.saveSearchKeyword(keyword) }
-                expanded = false
-                // --- 修改結束 ---
-
-                isLoading = true
-                hasSearched = true
-
-                coroutineScope.launch(Dispatchers.IO) {
-                    val results = youtubeApiManager.searchViralVideos(
-                        apiKey = savedYouTubeApiKey,
-                        keyword = keyword,
-                        monthsAgo = months.toIntOrNull() ?: 1,
-                        minViews = minViews.toLongOrNull() ?: 1000000L,
-                        isVideoTypeShorts = selectedType == "Shorts"
-                    )
-
-                    withContext(Dispatchers.Main) {
-                        searchResults = results
-                        isLoading = false
-                        if (results.isEmpty()) {
-                            Toast.makeText(context, "找不到符合門檻的爆款影片", Toast.LENGTH_SHORT).show()
+                    if (searchHistory.isNotEmpty()) {
+                        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            searchHistory.forEach { historyKeyword ->
+                                DropdownMenuItem(
+                                    text = { Text(historyKeyword) },
+                                    onClick = { keyword = historyKeyword; expanded = false }
+                                )
+                            }
                         }
                     }
                 }
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("搜尋真實爆款影片")
-        }
 
-        Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-        if (isLoading) {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = months, onValueChange = { months = it },
+                        label = { Text("幾個月內") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = minViews, onValueChange = { minViews = it },
+                        label = { Text("流量門檻") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Button(
+                    onClick = {
+                        if (savedYouTubeApiKey.isBlank() || keyword.isBlank()) {
+                            Toast.makeText(context, "請確認 API Key 與關鍵字", Toast.LENGTH_SHORT).show()
+                            return@Button
+                        }
+                        expanded = false
+                        coroutineScope.launch { settingsManager.saveSearchKeyword(keyword) }
+
+                        isLoading = true
+                        hasSearched = true
+
+                        coroutineScope.launch(Dispatchers.IO) {
+                            val results = youtubeApiManager.searchViralVideos(
+                                apiKey = savedYouTubeApiKey, keyword = keyword,
+                                monthsAgo = months.toIntOrNull() ?: 1, minViews = minViews.toLongOrNull() ?: 1000000L,
+                                isVideoTypeShorts = true // 強制只找 Shorts
+                            )
+                            withContext(Dispatchers.Main) {
+                                searchResults = results
+                                isLoading = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("精準搜尋 (優先顯示潛力影片)")
+                }
+
+            } else {
+                // --- 模式二：發燒探索 ---
+                var exploreMinViews by remember { mutableStateOf("500000") }
+
+                Text("不知道做什麼主題？直接看看現在大家都在看什麼短影音吧！", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedTextField(
+                    value = exploreMinViews, onValueChange = { exploreMinViews = it },
+                    label = { Text("最低流量門檻 (預設50萬)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Button(
+                    onClick = {
+                        if (savedYouTubeApiKey.isBlank()) {
+                            Toast.makeText(context, "請先輸入 YouTube API Key", Toast.LENGTH_SHORT).show()
+                            return@Button
+                        }
+                        isLoading = true
+                        hasSearched = true
+
+                        coroutineScope.launch(Dispatchers.IO) {
+                            val results = youtubeApiManager.getTrendingShorts(
+                                apiKey = savedYouTubeApiKey, minViews = exploreMinViews.toLongOrNull() ?: 500000L
+                            )
+                            withContext(Dispatchers.Main) {
+                                searchResults = results
+                                isLoading = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
+                ) {
+                    Text("🚀 一鍵探索近期熱門 Shorts")
+                }
             }
-        } else {
-            if (hasSearched && searchResults.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("沒有符合條件的結果，請嘗試降低門檻或更換關鍵字。")
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // --- 搜尋結果列表區塊 ---
+            if (isLoading) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
                 }
             } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(searchResults) { video ->
-                        VideoCard(video = video, onClick = { onVideoClick(video.videoId, video.title, video.durationSeconds) })
+                if (hasSearched && searchResults.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("沒有符合條件的結果，請嘗試降低門檻。")
+                    }
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(searchResults) { video ->
+                            VideoCard(video = video, onClick = { onVideoClick(video.videoId, video.title, video.durationSeconds) })
+                        }
                     }
                 }
             }
@@ -201,13 +221,10 @@ fun SearchScreen(onVideoClick: (String, String, Int) -> Unit) {
     }
 }
 
-// VideoCard 元件維持原樣，不需要更動
 @Composable
 fun VideoCard(video: VideoResult, onClick: () -> Unit) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
         Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -215,24 +232,26 @@ fun VideoCard(video: VideoResult, onClick: () -> Unit) {
                 model = video.thumbnail,
                 contentDescription = "Video Thumbnail",
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(120.dp, 90.dp)
+                modifier = Modifier.size(120.dp, 90.dp).clip(RoundedCornerShape(8.dp))
             )
 
             Spacer(modifier = Modifier.width(16.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = video.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "觀看次數: ${video.views} • 片長: ${video.durationText}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.secondary
-                )
+                Text(video.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(modifier = Modifier.height(4.dp))
+
+                // 總觀看與片長
+                Text("總觀看: ${video.views} • ${video.durationText}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+
+                // 潛力指數 (Views Per Day)
+                if (video.viewsPerDay > 0) {
+                    val vpdFormatted = if (video.viewsPerDay >= 10000) "${video.viewsPerDay / 10000}萬" else video.viewsPerDay.toString()
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Box(modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                        Text("🚀 潛力: 每日 $vpdFormatted 觀看", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
             }
         }
     }

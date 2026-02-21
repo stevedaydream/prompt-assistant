@@ -9,17 +9,17 @@ import java.time.Duration
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
-// --- 修改開始：VideoResult 新增 durationSeconds 與 durationText ---
 data class VideoResult(
     val videoId: String,
     val title: String,
     val views: String,
     val thumbnail: String,
     val durationSeconds: Int,
-    val durationText: String
+    val durationText: String,
+    val viewsPerDay: Long // 新增：爆發潛力指數
 )
-// --- 修改結束 ---
 
 interface YouTubeApiService {
     @GET("search")
@@ -35,10 +35,18 @@ interface YouTubeApiService {
 
     @GET("videos")
     suspend fun getVideoDetails(
-        // --- 修改開始：多抓取 contentDetails ---
         @Query("part") part: String = "snippet,statistics,contentDetails",
-        // --- 修改結束 ---
         @Query("id") ids: String,
+        @Query("key") apiKey: String
+    ): YouTubeVideoDetailsResponse
+
+    // 新增：直接抓取熱門榜單 API
+    @GET("videos")
+    suspend fun getMostPopularVideos(
+        @Query("part") part: String = "snippet,statistics,contentDetails",
+        @Query("chart") chart: String = "mostPopular",
+        @Query("regionCode") regionCode: String = "TW", // 預設抓取台灣熱門
+        @Query("maxResults") maxResults: Int = 50,
         @Query("key") apiKey: String
     ): YouTubeVideoDetailsResponse
 }
@@ -48,16 +56,15 @@ data class SearchItem(val id: VideoId?)
 data class VideoId(val videoId: String?)
 
 data class YouTubeVideoDetailsResponse(val items: List<VideoDetailItem>?)
-// --- 修改開始：加入 ContentDetails 模型 ---
 data class VideoDetailItem(val id: String?, val snippet: Snippet?, val statistics: Statistics?, val contentDetails: ContentDetails?)
 data class ContentDetails(val duration: String?)
-// --- 修改結束 ---
 
 data class Snippet(
     val title: String?,
     val description: String?,
     val tags: List<String>?,
-    val thumbnails: Thumbnails?
+    val thumbnails: Thumbnails?,
+    val publishedAt: String? // 新增：發布時間，用來計算潛力指數
 )
 
 data class Thumbnails(val high: ThumbnailDetail?, val medium: ThumbnailDetail?)
@@ -72,6 +79,7 @@ class YouTubeApiManager {
 
     private val apiService = retrofit.create(YouTubeApiService::class.java)
 
+    // 模式一：關鍵字引導搜尋
     suspend fun searchViralVideos(
         apiKey: String, keyword: String, monthsAgo: Int, minViews: Long, isVideoTypeShorts: Boolean
     ): List<VideoResult> {
@@ -90,46 +98,71 @@ class YouTubeApiManager {
             val idsString = videoIds.joinToString(",")
             val detailsResponse = apiService.getVideoDetails(ids = idsString, apiKey = apiKey)
 
-            val results = mutableListOf<VideoResult>()
-
-            detailsResponse.items?.forEach { item ->
-                val viewCountStr = item.statistics?.viewCount ?: "0"
-                val viewCountLong = viewCountStr.toLongOrNull() ?: 0L
-
-                if (viewCountLong >= minViews) {
-                    val formattedViews = formatViewCount(viewCountLong)
-                    val title = item.snippet?.title ?: "未知標題"
-                    val thumbnailUrl = item.snippet?.thumbnails?.high?.url
-                        ?: item.snippet?.thumbnails?.medium?.url
-                        ?: ""
-
-                    // --- 修改開始：解析 ISO 8601 時間格式 (例如 PT1M15S) 轉成秒數 ---
-                    val durationIso = item.contentDetails?.duration ?: "PT0S"
-                    val durationSeconds = try {
-                        Duration.parse(durationIso).seconds.toInt()
-                    } catch (e: Exception) { 0 }
-                    val durationText = formatDuration(durationSeconds)
-                    // --- 修改結束 ---
-
-                    results.add(VideoResult(item.id ?: "", title, formattedViews, thumbnailUrl, durationSeconds, durationText))
-                }
-            }
-
-            results.sortByDescending { it.views.replace("萬", "0000").toLongOrNull() ?: 0L }
-            results
+            processVideoDetails(detailsResponse.items, minViews)
         } catch (e: Exception) {
             e.printStackTrace()
             emptyList()
         }
     }
 
+    // 模式二：無關鍵字熱門探索 (自動過濾出 Shorts)
+    suspend fun getTrendingShorts(apiKey: String, minViews: Long): List<VideoResult> {
+        return try {
+            val detailsResponse = apiService.getMostPopularVideos(apiKey = apiKey)
+            // 探索模式預設強制過濾 60 秒內的影片
+            val allResults = processVideoDetails(detailsResponse.items, minViews)
+            allResults.filter { it.durationSeconds in 1..60 }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyList()
+        }
+    }
+
+    // 共用的資料處理與潛力指數計算邏輯
+    private fun processVideoDetails(items: List<VideoDetailItem>?, minViews: Long): List<VideoResult> {
+        val results = mutableListOf<VideoResult>()
+        val now = ZonedDateTime.now(ZoneOffset.UTC)
+
+        items?.forEach { item ->
+            val viewCountStr = item.statistics?.viewCount ?: "0"
+            val viewCountLong = viewCountStr.toLongOrNull() ?: 0L
+
+            if (viewCountLong >= minViews) {
+                val formattedViews = formatViewCount(viewCountLong)
+                val title = item.snippet?.title ?: "未知標題"
+                val thumbnailUrl = item.snippet?.thumbnails?.high?.url
+                    ?: item.snippet?.thumbnails?.medium?.url
+                    ?: ""
+
+                val durationIso = item.contentDetails?.duration ?: "PT0S"
+                val durationSeconds = try {
+                    Duration.parse(durationIso).seconds.toInt()
+                } catch (e: Exception) { 0 }
+                val durationText = formatDuration(durationSeconds)
+
+                // 計算爆發潛力指數 (Views per Day)
+                val publishedAtStr = item.snippet?.publishedAt
+                var viewsPerDay = 0L
+                if (publishedAtStr != null) {
+                    try {
+                        val publishedDate = ZonedDateTime.parse(publishedAtStr)
+                        val daysBetween = ChronoUnit.DAYS.between(publishedDate, now).coerceAtLeast(1)
+                        viewsPerDay = viewCountLong / daysBetween
+                    } catch (e: Exception) { e.printStackTrace() }
+                }
+
+                results.add(VideoResult(item.id ?: "", title, formattedViews, thumbnailUrl, durationSeconds, durationText, viewsPerDay))
+            }
+        }
+
+        // 預設依據「爆發潛力指數」排序，而非總觀看次數
+        results.sortByDescending { it.viewsPerDay }
+        return results
+    }
+
     suspend fun getVideoDetailContext(apiKey: String, videoId: String): String {
         return try {
-            val response = apiService.getVideoDetails(
-                part = "snippet",
-                ids = videoId,
-                apiKey = apiKey
-            )
+            val response = apiService.getVideoDetails(part = "snippet", ids = videoId, apiKey = apiKey)
             val item = response.items?.firstOrNull()
             val title = item?.snippet?.title ?: "未知標題"
             val desc = item?.snippet?.description ?: "無說明"
@@ -150,11 +183,9 @@ class YouTubeApiManager {
         return if (count >= 10000) "${count / 10000}萬" else count.toString()
     }
 
-    // --- 修改開始：將秒數轉換為 mm:ss 顯示格式 ---
     private fun formatDuration(durationSeconds: Int): String {
         val minutes = durationSeconds / 60
         val seconds = durationSeconds % 60
         return String.format("%d:%02d", minutes, seconds)
     }
-    // --- 修改結束 ---
 }
