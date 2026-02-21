@@ -1,0 +1,73 @@
+// 檔案路徑: app/src/main/java/com/stevedaydream/promptassistant/data/SettingsManager.kt
+package com.stevedaydream.promptassistant.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+// 建立 DataStore 實體
+private val Context.dataStore by preferencesDataStore(name = "app_settings")
+
+class SettingsManager(private val context: Context) {
+
+    // 定義金鑰的 Key
+    companion object {
+        val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+        val YOUTUBE_API_KEY = stringPreferencesKey("youtube_api_key")
+        // --- 修改開始：新增搜尋紀錄 Key ---
+        val SEARCH_HISTORY = stringPreferencesKey("search_history")
+        // --- 修改結束 ---
+    }
+
+    // 取得 Gemini API Key 的資料流 (Flow)
+    val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map { preferences ->
+        preferences[GEMINI_API_KEY] ?: ""
+    }
+
+    // 取得 YouTube API Key 的資料流 (Flow)
+    val youtubeApiKeyFlow: Flow<String> = context.dataStore.data.map { preferences ->
+        preferences[YOUTUBE_API_KEY] ?: ""
+    }
+
+    // --- 修改開始：新增搜尋紀錄 Flow 與儲存方法 ---
+    // 取得搜尋歷史紀錄，將儲存的字串拆解為 List
+    val searchHistoryFlow: Flow<List<String>> = context.dataStore.data.map { preferences ->
+        val historyString = preferences[SEARCH_HISTORY] ?: ""
+        if (historyString.isEmpty()) emptyList() else historyString.split("|||")
+    }
+
+    // 儲存搜尋關鍵字 (最多保留近 20 筆，且不重複)
+    suspend fun saveSearchKeyword(keyword: String) {
+        if (keyword.isBlank()) return
+        context.dataStore.edit { preferences ->
+            val currentHistory = preferences[SEARCH_HISTORY] ?: ""
+            val historyList = if (currentHistory.isEmpty()) mutableListOf() else currentHistory.split("|||").toMutableList()
+
+            // 移除舊有相同的關鍵字，並將最新的加入到最前面
+            historyList.remove(keyword)
+            historyList.add(0, keyword)
+
+            // 只保留近 20 筆
+            val trimmedList = historyList.take(20)
+            preferences[SEARCH_HISTORY] = trimmedList.joinToString("|||")
+        }
+    }
+    // --- 修改結束 ---
+
+    // 儲存 Gemini API Key
+    suspend fun saveGeminiApiKey(apiKey: String) {
+        context.dataStore.edit { preferences ->
+            preferences[GEMINI_API_KEY] = apiKey
+        }
+    }
+
+    // 儲存 YouTube API Key
+    suspend fun saveYouTubeApiKey(apiKey: String) {
+        context.dataStore.edit { preferences ->
+            preferences[YOUTUBE_API_KEY] = apiKey
+        }
+    }
+}
