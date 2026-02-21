@@ -72,7 +72,7 @@ fun SearchScreen(onVideoClick: (String, String, Int) -> Unit) {
                 var minViews by remember { mutableStateOf("1000000") }
 
                 // 快捷標籤
-                val quickChips = listOf("療癒寵物", "個人理財", "科技開箱", "搞笑奇聞", "旅遊 Vlog")
+                val quickChips = listOf("療癒", "cat", "dog", "animals", "旅遊 Vlog")
 
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

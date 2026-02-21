@@ -1,5 +1,4 @@
 // 檔案路徑: app/src/main/java/com/stevedaydream/promptassistant/MainActivity.kt
-// (保留原本所有的 import，另外新增以下兩個匯入)
 package com.stevedaydream.promptassistant
 
 import android.os.Bundle
@@ -29,6 +28,9 @@ import com.stevedaydream.promptassistant.ui.HistoryDetailScreen
 import com.stevedaydream.promptassistant.ui.HistoryScreen
 import com.stevedaydream.promptassistant.ui.SearchScreen
 import com.stevedaydream.promptassistant.ui.SettingsScreen
+// --- 修改開始：引入我們自定義的科技感 Theme ---
+import com.stevedaydream.promptassistant.ui.theme.PromptAssistantTheme
+// --- 修改結束 ---
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -37,11 +39,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
+            // --- 修改開始：將預設的 MaterialTheme 替換為我們寫好的 PromptAssistantTheme ---
+            PromptAssistantTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     PromptAssistantApp()
                 }
             }
+            // --- 修改結束 ---
         }
     }
 }
@@ -75,28 +79,24 @@ fun PromptAssistantApp() {
             modifier = Modifier.padding(innerPadding)
         ) {
             composable(BottomNavItem.Search.route) {
-                // --- 修改開始：導航參數加入 duration ---
                 SearchScreen(
                     onVideoClick = { videoId, title, duration ->
                         val encodedTitle = URLEncoder.encode(title, StandardCharsets.UTF_8.toString())
                         navController.navigate("detail/$videoId?title=$encodedTitle&duration=$duration")
                     }
                 )
-                // --- 修改結束 ---
             }
 
             composable(BottomNavItem.History.route) {
                 HistoryScreen(
                     onRemakeClick = { originalVideoId, title ->
                         val encodedTitle = URLEncoder.encode(title, StandardCharsets.UTF_8.toString())
-                        // 歷史重做預設不帶秒數，設為 0
                         navController.navigate("detail/$originalVideoId?title=$encodedTitle&duration=0")
                     },
                     onCardClick = { promptId -> navController.navigate("history_detail/$promptId") }
                 )
             }
 
-            // --- 修改開始：加上 title 的導航參數解析 ---
             composable(
                 route = "detail/{videoId}?title={title}&duration={duration}",
                 arguments = listOf(
@@ -113,11 +113,10 @@ fun PromptAssistantApp() {
                 DetailScreen(
                     videoId = videoId,
                     videoTitle = decodedTitle,
-                    videoDuration = duration, // [新增]
+                    videoDuration = duration,
                     onBackClick = { navController.popBackStack() }
                 )
             }
-            // --- 修改結束 ---
 
             composable("history_detail/{promptId}") { backStackEntry ->
                 val promptId = backStackEntry.arguments?.getString("promptId")?.toIntOrNull() ?: 0
