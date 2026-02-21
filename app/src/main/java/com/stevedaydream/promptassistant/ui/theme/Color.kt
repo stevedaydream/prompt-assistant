@@ -4,30 +4,20 @@ package com.stevedaydream.promptassistant.ui.theme
 import androidx.compose.ui.graphics.Color
 
 // ==========================================
-// 暗色主題 (科技感核心：太空黑與霓虹青)
+// 暗色主題 (MyVideoFactory 專屬科技感)
 // ==========================================
-val TechDarkBackground = Color(0xFF0B0E14) // 深邃太空黑
-val TechDarkSurface = Color(0xFF151A23)    // 略亮的深灰卡片色
-val TechDarkSurfaceVariant = Color(0xFF1E2633) // 次要卡片色
+val TechDarkBackground = Color(0xFF050505) // Deep Space Black (背景)
+val TechDarkSurface = Color(0xFF0F1516)    // 略亮的表面色
+val TechCardDark = Color(0xFF161B1C)       // 卡片背景色
+val TechCardLight = Color(0xFF1E293B)      // 亮一點的卡片色
 
-val TechCyan = Color(0xFF00E5FF)           // 霓虹青 (Primary)
-val TechCyanDim = Color(0xFF00B3CC)        // 暗一點的青色
-val TechBlue = Color(0xFF3B82F6)           // 電光藍 (Secondary)
-val TechPurple = Color(0xFF8B5CF6)         // 點綴的科技紫 (Tertiary)
+val TechBorderDark = Color(0xFF2A3B3D)     // 邊框色
+val TechBorderLight = Color(0xFF334155)    // 亮一點的邊框
 
-val TextPrimaryDark = Color(0xFFE2E8F0)    // 高對比白灰色
-val TextSecondaryDark = Color(0xFF94A3B8)  // 次要文字灰
+val TechCyan = Color(0xFF00EAFF)           // 霓虹青 (Primary)
+val TechCyanDim = Color(0xFF00B8CC)        // 暗青色
+val TechAccentGold = Color(0xFFFFD700)     // 點綴金 (Pro 升級用)
+val TechDanger = Color(0xFFFF4D4D)         // 警告紅
 
-// ==========================================
-// 亮色主題 (現代感核心：乾淨白與科技藍)
-// ==========================================
-val TechLightBackground = Color(0xFFF8FAFC) // 乾淨的藍灰色背景
-val TechLightSurface = Color(0xFFFFFFFF)    // 純白卡片
-val TechLightSurfaceVariant = Color(0xFFF1F5F9) // 次要卡片色
-
-val TechPrimaryLight = Color(0xFF2563EB)    // 科技藍 (Primary)
-val TechSecondaryLight = Color(0xFF0EA5E9)  // 天際藍 (Secondary)
-val TechTertiaryLight = Color(0xFF6366F1)   // 靛藍 (Tertiary)
-
-val TextPrimaryLight = Color(0xFF0F172A)    // 深藍黑文字
-val TextSecondaryLight = Color(0xFF64748B)  // 次要文字灰
+val TextPrimaryDark = Color(0xFFF1F5F9)    // 主要文字 (亮白)
+val TextSecondaryDark = Color(0xFF94A3B8)  // 次要文字 (灰)
