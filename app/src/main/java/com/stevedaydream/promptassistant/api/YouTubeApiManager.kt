@@ -106,11 +106,40 @@ class YouTubeApiManager {
     }
 
     // 模式二：無關鍵字熱門探索 (自動過濾出 Shorts)
+    // 模式二：無關鍵字熱門探索 (自動過濾出 Shorts)
     suspend fun getTrendingShorts(apiKey: String, minViews: Long): List<VideoResult> {
         return try {
-            val detailsResponse = apiService.getMostPopularVideos(apiKey = apiKey)
-            // 探索模式預設強制過濾 60 秒內的影片
-            val allResults = processVideoDetails(detailsResponse.items, minViews)
+            // 捨棄原本的 getMostPopularVideos (因為官方發燒榜幾乎都是長影片)
+            // 改用 Search API 主動撈取近期帶有 #shorts 標籤的真實短影音
+
+            // 探索模式預設抓取「近 14 天」內的熱門短片 (更容易找到正要爆發的新星)
+            val pastDate = ZonedDateTime.now(ZoneOffset.UTC).minusDays(14)
+            val dateString = pastDate.format(DateTimeFormatter.ISO_INSTANT)
+
+            val searchResponse = apiService.searchVideos(
+                query = "#shorts",       // 強制鎖定短影音標籤
+                publishedAfter = dateString,
+                videoDuration = "short", // 告訴 YouTube 我們只要短片
+                apiKey = apiKey
+            )
+
+            val videoIds = searchResponse.items?.mapNotNull { it.id?.videoId } ?: emptyList()
+            if (videoIds.isEmpty()) return emptyList()
+
+            val idsString = videoIds.joinToString(",")
+            val detailsResponse = apiService.getVideoDetails(
+                ids = idsString,
+                apiKey = apiKey
+            )
+
+            // 【關鍵優化】：因為探索模式抓的是「近期 14 天」的新影片，
+            // 觀看次數可能還沒達到你在畫面上設定的「100萬」門檻。
+            // 為了確保畫面有結果，我們在探索模式自動將門檻放寬 (除以 10)，幫你找出「潛力股」！
+            val adjustedMinViews = if (minViews >= 100000) minViews / 10 else minViews
+
+            val allResults = processVideoDetails(detailsResponse.items, adjustedMinViews)
+
+            // 再次確保過濾出 60 秒內的影片
             allResults.filter { it.durationSeconds in 1..60 }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -188,4 +217,30 @@ class YouTubeApiManager {
         val seconds = durationSeconds % 60
         return String.format("%d:%02d", minutes, seconds)
     }
+    // --- 修改開始：新增獲取熱門標籤功能 ---
+    suspend fun getTrendingTags(apiKey: String): List<String> {
+        // 預設的備用標籤 (防止網路或 API 錯誤時畫面空白)
+        val defaultTags = listOf("Shorts", "搞笑", "貓咪", "音樂", "遊戲", "美食", "穿搭", "旅行", "電影", "科技", "運動", "日常", "迷因", "開箱", "可愛", "舞蹈", "手作", "汽車", "動漫", "新聞")
+        return try {
+            val response = apiService.getMostPopularVideos(apiKey = apiKey)
+
+            // 從熱門影片中提取 tags，攤平、過濾過長的字串、去重，最後取前 20 個
+            val extractedTags = response.items?.mapNotNull { it.snippet?.tags }
+                ?.flatten()
+                ?.filter { it.isNotBlank() && it.length <= 12 }
+                ?.distinct()
+                ?.take(20) ?: emptyList()
+
+            if (extractedTags.size >= 5) {
+                // 如果抓到的不夠 20 個，用預設的補齊
+                (extractedTags + defaultTags).distinct().take(20)
+            } else {
+                defaultTags
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            defaultTags
+        }
+    }
+    // --- 修改結束 ---
 }
