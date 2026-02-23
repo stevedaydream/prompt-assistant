@@ -13,7 +13,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Notifications
@@ -22,6 +24,11 @@ import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,13 +39,25 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stevedaydream.promptassistant.ui.theme.TechBorderDark
+import com.stevedaydream.promptassistant.ui.theme.TechBorderLight
 import com.stevedaydream.promptassistant.ui.theme.TechCardDark
 import com.stevedaydream.promptassistant.ui.theme.TechCyan
+import com.stevedaydream.promptassistant.ui.theme.TechDanger
 import com.stevedaydream.promptassistant.ui.theme.TechDarkBackground
+import com.stevedaydream.promptassistant.ui.theme.TechDarkSurface
+import com.stevedaydream.promptassistant.utils.ExtractionState
+import com.stevedaydream.promptassistant.utils.SoraExtractorManager
 
 @Composable
 fun HubScreen() {
     val context = LocalContext.current
+
+    // 在這裡宣告！只需要傳入 context，不需要再傳入 hiddenWebView
+    val extractorManager = remember { SoraExtractorManager(context) }
+
+    val extractionState by extractorManager.extractionState.collectAsState()
+    var soraUrl by remember { mutableStateOf("") }
 
     Box(modifier = Modifier.fillMaxSize().background(TechDarkBackground)) {
         LazyColumn(
@@ -96,6 +115,116 @@ fun HubScreen() {
                 Spacer(modifier = Modifier.height(32.dp))
             }
 
+            // --- Creator Toolbox Section ---
+            item {
+                Text("Creator Toolbox", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Card(
+                    modifier = Modifier.fillMaxWidth().border(1.dp, TechCyan.copy(alpha = 0.3f), RoundedCornerShape(16.dp)),
+                    colors = CardDefaults.cardColors(containerColor = TechCardDark),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = TechCyan)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Sora 原檔提取(有水印)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("背景自動攔截底層乾淨的 .mp4 檔案，並自動裁切邊緣與模糊處理。", color = Color.Gray, fontSize = 12.sp, lineHeight = 18.sp)
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        OutlinedTextField(
+                            value = soraUrl,
+                            onValueChange = { soraUrl = it },
+                            placeholder = { Text("貼上 Sora 分享連結 (https://...)", color = Color.DarkGray, fontSize = 12.sp) },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = TechCyan,
+                                unfocusedBorderColor = TechBorderDark,
+                                focusedContainerColor = TechDarkSurface,
+                                unfocusedContainerColor = TechDarkSurface,
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            singleLine = true,
+                            trailingIcon = {
+                                if (soraUrl.isNotEmpty()) {
+                                    IconButton(onClick = { soraUrl = "" }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Clear,
+                                            contentDescription = "清除連結",
+                                            tint = Color.Gray
+                                        )
+                                    }
+                                }
+                            }
+                        )
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        // 動態狀態切換 UI
+                        when (val state = extractionState) {
+                            is ExtractionState.Idle, is ExtractionState.Error -> {
+                                if (state is ExtractionState.Error) {
+                                    Text("錯誤: ${state.message}", color = TechDanger, fontSize = 12.sp)
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                }
+                                Button(
+                                    onClick = { if (soraUrl.isNotBlank()) extractorManager.startExtraction(soraUrl) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(containerColor = TechCyan),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text("背景攔截提取", color = Color.Black, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            is ExtractionState.Extracting -> {
+                                LinearProgressIndicator(color = TechCyan, modifier = Modifier.fillMaxWidth())
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text("📡 WebView 背景解析封包中...", color = TechCyan, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                            }
+                            is ExtractionState.Downloading -> {
+                                LinearProgressIndicator(color = Color(0xFF10B981), modifier = Modifier.fillMaxWidth())
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text("⬇️ 攔截成功！下載寫入中...", color = Color(0xFF10B981), fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                            }
+                            is ExtractionState.Processing -> {
+                                // 裁切與模糊處理狀態
+                                LinearProgressIndicator(color = Color(0xFFF59E0B), modifier = Modifier.fillMaxWidth())
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text("🎬 影片自動裁切與邊緣模糊處理中...", color = Color(0xFFF59E0B), fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                            }
+                            is ExtractionState.Success -> {
+                                Row(modifier = Modifier.fillMaxWidth().background(Color(0xFF10B981).copy(alpha = 0.1f), RoundedCornerShape(8.dp)).border(1.dp, Color(0xFF10B981).copy(alpha = 0.3f), RoundedCornerShape(8.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF10B981))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text("提取與後製完成！已存入設備", color = Color(0xFF10B981), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                        Text(state.filePath, color = Color.Gray, fontSize = 10.sp)
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        extractorManager.reset()
+                                        soraUrl = ""
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.LightGray),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, TechBorderLight),
+                                ) {
+                                    Text("提取下一支影片", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(32.dp))
+            }
             // --- Product Roadmap Section ---
             item {
                 Row(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -128,10 +257,9 @@ fun HubScreen() {
             }
         }
 
-        // --- Floating Action Button (建議與回報) ---
+        // --- Floating Action Button ---
         FloatingActionButton(
             onClick = {
-                // 開啟預設 Email 信箱回報 Bug 或許願
                 val intent = Intent(Intent.ACTION_SENDTO).apply {
                     data = Uri.parse("mailto:your_email@example.com")
                     putExtra(Intent.EXTRA_SUBJECT, "[MyVideoFactory] Feature Request / Bug Report")

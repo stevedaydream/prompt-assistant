@@ -16,20 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Api
-import androidx.compose.material.icons.filled.ArrowForward
-import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Logout
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.VideoSettings
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -263,6 +250,11 @@ fun SettingsScreen() {
 
         Spacer(modifier = Modifier.height(24.dp))
 
+        // --- 新增：影片後製參數設定區塊 ---
+        VideoProcessingSettings(settingsManager)
+
+        Spacer(modifier = Modifier.height(24.dp))
+
         // --- Community ---
         Button(
             onClick = { /* TODO: Discord 連結 */ },
@@ -285,5 +277,107 @@ fun SettingsScreen() {
         }
 
         Spacer(modifier = Modifier.height(32.dp))
+    }
+}
+
+@Composable
+fun VideoProcessingSettings(settingsManager: SettingsManager) {
+    val scope = rememberCoroutineScope()
+    val cropTop by settingsManager.cropTop.collectAsState(initial = 150)
+    val cropBottom by settingsManager.cropBottom.collectAsState(initial = 150)
+    val mosaicWidth by settingsManager.mosaicWidth.collectAsState(initial = 120)
+    val mosaicHeight by settingsManager.mosaicHeight.collectAsState(initial = 120)
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.VideoSettings, contentDescription = null, tint = TechCyan)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("影片後製參數設定", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = TechCardDark),
+            border = androidx.compose.foundation.BorderStroke(1.dp, TechBorderDark),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                // --- 視覺化預覽區域 ---
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(200.dp)
+                        .background(Color.Black, RoundedCornerShape(8.dp))
+                        .border(1.dp, TechCyan.copy(alpha = 0.3f), RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // 模擬 9:16 影片區域
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .aspectRatio(9f / 16f)
+                            .background(Color.DarkGray)
+                    ) {
+                        // 模擬上方裁切遮蓋
+                        Box(modifier = Modifier.fillMaxWidth().height((cropTop / 10).dp).background(Color.Black.copy(alpha = 0.7f)))
+                        // 模擬下方裁切遮蓋
+                        Box(modifier = Modifier.fillMaxWidth().height((cropBottom / 10).dp).align(Alignment.BottomCenter).background(Color.Black.copy(alpha = 0.7f)))
+
+                        // 模擬左馬賽克
+                        Box(modifier = Modifier
+                            .size((mosaicWidth / 10).dp, (mosaicHeight / 10).dp)
+                            .align(Alignment.CenterStart)
+                            .background(TechCyan.copy(alpha = 0.6f))
+                            .border(1.dp, TechCyan)
+                        )
+                        // 模擬右馬賽克
+                        Box(modifier = Modifier
+                            .size((mosaicWidth / 10).dp, (mosaicHeight / 10).dp)
+                            .align(Alignment.CenterEnd)
+                            .background(TechCyan.copy(alpha = 0.6f))
+                            .border(1.dp, TechCyan)
+                        )
+                    }
+                    Text("預覽位置參考", color = Color.White.copy(alpha = 0.3f), fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp))
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // --- 控制滑桿 ---
+                SettingSlider("上方裁切高度", cropTop.toFloat(), 0f, 400f) {
+                    scope.launch { settingsManager.updateVideoSettings(it.toInt(), cropBottom, mosaicWidth, mosaicHeight) }
+                }
+                SettingSlider("下方裁切高度", cropBottom.toFloat(), 0f, 400f) {
+                    scope.launch { settingsManager.updateVideoSettings(cropTop, it.toInt(), mosaicWidth, mosaicHeight) }
+                }
+                SettingSlider("馬賽克寬度", mosaicWidth.toFloat(), 50f, 300f) {
+                    scope.launch { settingsManager.updateVideoSettings(cropTop, cropBottom, it.toInt(), mosaicHeight) }
+                }
+                SettingSlider("馬賽克高度", mosaicHeight.toFloat(), 50f, 300f) {
+                    scope.launch { settingsManager.updateVideoSettings(cropTop, cropBottom, mosaicWidth, it.toInt()) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingSlider(label: String, value: Float, min: Float, max: Float, onValueChange: (Float) -> Unit) {
+    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, color = Color.Gray, fontSize = 12.sp)
+            Text("${value.toInt()} px", color = TechCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = min..max,
+            colors = SliderDefaults.colors(
+                thumbColor = TechCyan,
+                activeTrackColor = TechCyan,
+                inactiveTrackColor = TechCyan.copy(alpha = 0.2f)
+            )
+        )
     }
 }

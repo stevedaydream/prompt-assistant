@@ -100,5 +100,8 @@ dependencies {
     implementation("com.google.http-client:google-http-client-gson:1.42.3")
     // 加入 Compose 擴充圖標庫 (包含 AutoAwesome 等數千個完整 Material 圖標)
     implementation("androidx.compose.material:material-icons-extended")
+    implementation(files("libs/ffmpeg-kit-full-6.0-2.aar"))
+    // 👇 請補上這行，手動補齊 FFmpeg 缺少的例外處理套件
+    implementation("com.arthenica:smart-exception-java:0.2.1")
 
 }

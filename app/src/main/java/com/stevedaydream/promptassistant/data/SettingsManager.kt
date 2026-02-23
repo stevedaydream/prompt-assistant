@@ -8,6 +8,11 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+
+
 // 建立 DataStore 實體
 private val Context.dataStore by preferencesDataStore(name = "app_settings")
 
@@ -20,6 +25,11 @@ class SettingsManager(private val context: Context) {
         // --- 修改開始：新增搜尋紀錄 Key ---
         val SEARCH_HISTORY = stringPreferencesKey("search_history")
         // --- 修改結束 ---
+
+        val CROP_TOP = intPreferencesKey("crop_top")
+        val CROP_BOTTOM = intPreferencesKey("crop_bottom")
+        val MOSAIC_WIDTH = intPreferencesKey("mosaic_width")
+        val MOSAIC_HEIGHT = intPreferencesKey("mosaic_height")
     }
 
     // 取得 Gemini API Key 的資料流 (Flow)
@@ -68,6 +78,20 @@ class SettingsManager(private val context: Context) {
     suspend fun saveYouTubeApiKey(apiKey: String) {
         context.dataStore.edit { preferences ->
             preferences[YOUTUBE_API_KEY] = apiKey
+        }
+    }
+    // 預設值：裁切 150, 馬賽克 120x120
+    val cropTop: Flow<Int> = context.dataStore.data.map { it[CROP_TOP] ?: 150 }
+    val cropBottom: Flow<Int> = context.dataStore.data.map { it[CROP_BOTTOM] ?: 150 }
+    val mosaicWidth: Flow<Int> = context.dataStore.data.map { it[MOSAIC_WIDTH] ?: 120 }
+    val mosaicHeight: Flow<Int> = context.dataStore.data.map { it[MOSAIC_HEIGHT] ?: 120 }
+
+    suspend fun updateVideoSettings(top: Int, bottom: Int, width: Int, height: Int) {
+        context.dataStore.edit {
+            it[CROP_TOP] = top
+            it[CROP_BOTTOM] = bottom
+            it[MOSAIC_WIDTH] = width
+            it[MOSAIC_HEIGHT] = height
         }
     }
 }
