@@ -22,10 +22,10 @@ class SettingsManager(private val context: Context) {
     companion object {
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         val YOUTUBE_API_KEY = stringPreferencesKey("youtube_api_key")
-        // --- 修改開始：新增搜尋紀錄 Key ---
+        // 搜尋紀錄 Key ---
         val SEARCH_HISTORY = stringPreferencesKey("search_history")
-        // --- 修改結束 ---
-
+        // AI 畫質提升伺服器網址的 Key ---
+        val UPSCALER_SERVER_URL = stringPreferencesKey("upscaler_server_url")
         val CROP_TOP = intPreferencesKey("crop_top")
         val CROP_BOTTOM = intPreferencesKey("crop_bottom")
         val MOSAIC_WIDTH = intPreferencesKey("mosaic_width")
@@ -49,6 +49,24 @@ class SettingsManager(private val context: Context) {
         if (historyString.isEmpty()) emptyList() else historyString.split("|||")
     }
 
+    val upscalerServerUrlFlow: Flow<String> = context.dataStore.data.map { preferences ->
+        preferences[UPSCALER_SERVER_URL] ?: "https://"
+    }
+
+
+    // 儲存 Gemini API Key
+    suspend fun saveGeminiApiKey(apiKey: String) {
+        context.dataStore.edit { preferences ->
+            preferences[GEMINI_API_KEY] = apiKey
+        }
+    }
+
+    // 儲存 YouTube API Key
+    suspend fun saveYouTubeApiKey(apiKey: String) {
+        context.dataStore.edit { preferences ->
+            preferences[YOUTUBE_API_KEY] = apiKey
+        }
+    }
     // 儲存搜尋關鍵字 (最多保留近 20 筆，且不重複)
     suspend fun saveSearchKeyword(keyword: String) {
         if (keyword.isBlank()) return
@@ -65,19 +83,10 @@ class SettingsManager(private val context: Context) {
             preferences[SEARCH_HISTORY] = trimmedList.joinToString("|||")
         }
     }
-    // --- 修改結束 ---
-
-    // 儲存 Gemini API Key
-    suspend fun saveGeminiApiKey(apiKey: String) {
+    // 儲存畫質提升伺服器網址
+    suspend fun saveUpscalerServerUrl(url: String) {
         context.dataStore.edit { preferences ->
-            preferences[GEMINI_API_KEY] = apiKey
-        }
-    }
-
-    // 儲存 YouTube API Key
-    suspend fun saveYouTubeApiKey(apiKey: String) {
-        context.dataStore.edit { preferences ->
-            preferences[YOUTUBE_API_KEY] = apiKey
+            preferences[UPSCALER_SERVER_URL] = url
         }
     }
     // 預設值：裁切 150, 馬賽克 120x120

@@ -192,7 +192,7 @@ class SoraExtractorManager(private val context: Context) {
         }
     }
 
-    // 4. 在內部暫存區執行 FFmpeg，成功後再搬移出來
+    // 4. 在內部暫存區執行 FFmpeg，成功後再搬移到 Movies 資料夾
     private fun processVideo(downloadedFilePath: String) {
         _extractionState.value = ExtractionState.Processing
 
@@ -203,18 +203,42 @@ class SoraExtractorManager(private val context: Context) {
             val mWidth = settingsManager.mosaicWidth.first()
             val mHeight = settingsManager.mosaicHeight.first()
 
-            val processedFilePath = downloadedFilePath.replace(".mp4", "_processed.mp4")
+            // 暫存的輸出路徑（還在 cache 中）
+            val processedTempPath = downloadedFilePath.replace(".mp4", "_processed.mp4")
 
             VideoProcessor.cropAndBlurEdges(
                 inputPath = downloadedFilePath,
-                outputPath = processedFilePath,
+                outputPath = processedTempPath,
                 cropTop = top,
                 cropBottom = bottom,
                 blurWidth = mWidth,
                 blurHeight = mHeight,
-                onSuccess = { finalPath ->
-                    File(downloadedFilePath).delete()
-                    _extractionState.value = ExtractionState.Success(finalPath)
+                onSuccess = { _ ->
+                    try {
+                        // 【關鍵修正】：處理成功後，將檔案搬移到公開的 Movies/MyVideoFactory 資料夾
+                        val moviesDir = File(
+                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
+                            "MyVideoFactory"
+                        )
+                        if (!moviesDir.exists()) moviesDir.mkdirs()
+
+                        // 建立最終檔名（加上時間戳記避免重複）
+                        val finalFileName = "Sora_Processed_${System.currentTimeMillis()}.mp4"
+                        val finalFile = File(moviesDir, finalFileName)
+
+                        // 執行複製動作
+                        File(processedTempPath).copyTo(finalFile, overwrite = true)
+
+                        // 清理 App 內部暫存檔，釋放空間
+                        File(downloadedFilePath).delete()
+                        File(processedTempPath).delete()
+
+                        Log.d("SoraExtractor", "✅ 影片搬移成功，最終位置: ${finalFile.absolutePath}")
+                        _extractionState.value = ExtractionState.Success(finalFile.absolutePath)
+                    } catch (e: Exception) {
+                        Log.e("SoraExtractor", "搬移檔案失敗", e)
+                        _extractionState.value = ExtractionState.Error("檔案儲存失敗: ${e.message}")
+                    }
                 },
                 onError = { errorMsg ->
                     _extractionState.value = ExtractionState.Error("後製失敗: $errorMsg")
