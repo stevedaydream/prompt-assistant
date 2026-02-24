@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Movie
@@ -50,6 +51,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,6 +72,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.DataOutputStream
 import java.io.File
@@ -77,13 +80,79 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+
+// --- 修改開始：新增 Github Commit 資料模型與獲取邏輯 ---
+data class GithubCommitInfo(
+    val message: String,
+    val dateStr: String,
+    val htmlUrl: String,
+    val sha: String
+)
+
+suspend fun fetchLatestCommits(owner: String, repo: String): List<GithubCommitInfo> = withContext(Dispatchers.IO) {
+    try {
+        val url = URL("https://api.github.com/repos/$owner/$repo/commits?per_page=3")
+        val connection = url.openConnection() as HttpURLConnection
+        connection.requestMethod = "GET"
+        connection.setRequestProperty("Accept", "application/vnd.github.v3+json")
+        connection.connectTimeout = 5000
+        connection.readTimeout = 5000
+
+        if (connection.responseCode == 200) {
+            val response = connection.inputStream.bufferedReader().readText()
+            val jsonArray = JSONArray(response)
+            val result = mutableListOf<GithubCommitInfo>()
+
+            val inputFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.getDefault()).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val outputFormat = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault())
+
+            for (i in 0 until jsonArray.length()) {
+                val commitObj = jsonArray.getJSONObject(i)
+                val sha = commitObj.getString("sha").take(7)
+                val htmlUrl = commitObj.getString("html_url")
+                val commitDetails = commitObj.getJSONObject("commit")
+                val message = commitDetails.getString("message").lines().firstOrNull() ?: "Update"
+                val author = commitDetails.getJSONObject("author")
+
+                // 轉換時間格式
+                val rawDateStr = author.getString("date")
+                val date = inputFormat.parse(rawDateStr)
+                val displayDate = if (date != null) outputFormat.format(date) else rawDateStr
+
+                result.add(GithubCommitInfo(message, displayDate, htmlUrl, sha))
+            }
+            result
+        } else {
+            emptyList()
+        }
+    } catch (e: Exception) {
+        e.printStackTrace()
+        emptyList()
+    }
+}
+// --- 修改結束 ---
 
 @Composable
 fun HubScreen() {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current // 用於開啟外部網頁
     val extractorManager = remember { SoraExtractorManager(context) }
     val extractionState by extractorManager.extractionState.collectAsState()
     var soraUrl by remember { mutableStateOf("") }
+
+    // --- 修改開始：新增儲存 GitHub 狀態的變數 ---
+    var githubCommits by remember { mutableStateOf<List<GithubCommitInfo>?>(null) }
+
+    LaunchedEffect(Unit) {
+        // 💡 請在此替換為你真實的 GitHub 帳號與 Repo 名稱
+        githubCommits = fetchLatestCommits("你的GitHub帳號", "你的儲存庫名稱")
+    }
+    // --- 修改結束 ---
 
     Box(modifier = Modifier.fillMaxSize().background(TechDarkBackground)) {
         LazyColumn(
@@ -255,35 +324,44 @@ fun HubScreen() {
 
                 Spacer(modifier = Modifier.height(32.dp))
             }
-            // --- Product Roadmap Section ---
+
+            // --- 修改開始：更新 Product Roadmap 區塊使用 GitHub API 狀態 ---
             item {
                 Row(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Product Roadmap", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Product Roadmap (GitHub)", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Box(modifier = Modifier.background(Color.White.copy(alpha = 0.1f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 4.dp)) {
-                        Text("v1.0.0", color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("LIVE SYNC", color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
 
             item {
-                RoadmapTimelineItem(
-                    icon = Icons.Default.Check, iconColor = Color(0xFF10B981),
-                    title = "Smart Auto-Crop", badgeText = "LIVE", badgeColor = Color(0xFF10B981),
-                    description = "AI automatically detects subjects and reframes landscape videos to 9:16 vertical shorts."
-                )
-                RoadmapTimelineItem(
-                    icon = Icons.Default.RocketLaunch, iconColor = TechCyan,
-                    title = "Pro License Integration", badgeText = "IN PROGRESS", badgeColor = TechCyan,
-                    description = "Direct access to royalty-free music and stock footage libraries within the editor.",
-                    showProgress = true
-                )
-                RoadmapTimelineItem(
-                    icon = Icons.Default.Lightbulb, iconColor = Color.Gray,
-                    title = "Auto-posting", badgeText = "UP NEXT", badgeColor = Color.LightGray,
-                    description = "Schedule and automatically publish your generated shorts directly to YouTube.",
-                    isLast = true
-                )
+                if (githubCommits == null) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = TechCyan)
+                    }
+                } else if (githubCommits!!.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        Text("目前無更新紀錄或無法連線", color = Color.Gray, fontSize = 14.sp)
+                    }
+                } else {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        githubCommits!!.forEachIndexed { index, commit ->
+                            RoadmapTimelineItem(
+                                icon = Icons.Default.Code, // 替換為 Code 圖標更符合 Commit 情境
+                                iconColor = TechCyan,
+                                title = commit.message,
+                                badgeText = "Commit: ${commit.sha}",
+                                badgeColor = TechCyan,
+                                description = "更新時間: ${commit.dateStr}",
+                                isLast = index == githubCommits!!.lastIndex,
+                                onClick = { uriHandler.openUri(commit.htmlUrl) } // 點擊跳轉 GitHub
+                            )
+                        }
+                    }
+                }
             }
+            // --- 修改結束 ---
         }
 
         // --- Floating Action Button ---
@@ -325,9 +403,15 @@ fun ResourceCard(modifier: Modifier = Modifier, title: String, subtitle: String,
     }
 }
 
+// --- 修改開始：更新 RoadmapTimelineItem 增加 onClick 點擊跳轉事件 ---
 @Composable
-fun RoadmapTimelineItem(icon: ImageVector, iconColor: Color, title: String, badgeText: String, badgeColor: Color, description: String, showProgress: Boolean = false, isLast: Boolean = false) {
-    Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+fun RoadmapTimelineItem(icon: ImageVector, iconColor: Color, title: String, badgeText: String, badgeColor: Color, description: String, showProgress: Boolean = false, isLast: Boolean = false, onClick: () -> Unit = {}) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clickable { onClick() } // 綁定點擊事件
+    ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(40.dp)) {
             Box(modifier = Modifier.size(32.dp).background(TechDarkBackground, CircleShape).border(2.dp, iconColor, CircleShape).shadow(if (showProgress) 8.dp else 0.dp, spotColor = iconColor), contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(16.dp))
@@ -337,7 +421,7 @@ fun RoadmapTimelineItem(icon: ImageVector, iconColor: Color, title: String, badg
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f).padding(bottom = 32.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(modifier = Modifier.background(badgeColor.copy(alpha = 0.2f), RoundedCornerShape(4.dp)).border(1.dp, badgeColor.copy(alpha = 0.4f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
                     Text(badgeText, color = badgeColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
@@ -354,6 +438,7 @@ fun RoadmapTimelineItem(icon: ImageVector, iconColor: Color, title: String, badg
         }
     }
 }
+// --- 修改結束 ---
 
 // =========================================================================
 // 全域單例：包含手動下載按鈕機制
@@ -362,11 +447,8 @@ sealed class UpscalerState {
     object Idle : UpscalerState()
     object Uploading : UpscalerState()
     data class Processing(val progress: Float, val currentFrame: Int, val totalFrame: Int, val logText: String) : UpscalerState()
-
-    // 🔥 新增：處理完成，等待使用者點擊下載的狀態
     data class ReadyToDownload(val filename: String, val downloadUrl: String) : UpscalerState()
-    object Downloading : UpscalerState() // 下載中
-
+    object Downloading : UpscalerState()
     data class Success(val path: String) : UpscalerState()
     data class Error(val msg: String) : UpscalerState()
 }
@@ -417,7 +499,6 @@ object UpscalerManager {
                 val downloadUrlStr = if (baseUrl.endsWith("/")) "${baseUrl}download/$filename" else "$baseUrl/download/$filename"
                 val statusUrlStr = if (baseUrl.endsWith("/")) "${baseUrl}status/" else "$baseUrl/status/"
 
-                // 輪詢等待後端完成
                 while (true) {
                     delay(1500)
 
@@ -437,13 +518,11 @@ object UpscalerManager {
                         statusConn.disconnect()
                     } catch (e: Exception) { e.printStackTrace() }
 
-                    // 檢查檔案是否正式產出 (因為後端加了 temp 防護，只要 200 OK 就絕對是完整的)
                     val checkConn = URL(downloadUrlStr).openConnection() as HttpURLConnection
                     checkConn.requestMethod = "GET"
 
                     if (checkConn.responseCode == 200 && checkConn.contentType?.contains("video") == true) {
                         checkConn.disconnect()
-                        // 🔥 檔案準備就緒！切換為「手動下載」按鈕狀態，終止輪詢
                         withContext(Dispatchers.Main) {
                             _upscalerState.value = UpscalerState.ReadyToDownload(filename, downloadUrlStr)
                         }
@@ -460,7 +539,6 @@ object UpscalerManager {
         }
     }
 
-    // 🔥 新增：實際執行下載的獨立任務
     fun downloadFinishedVideo(filename: String, downloadUrl: String) {
         _upscalerState.value = UpscalerState.Downloading
         scope.launch {
@@ -500,7 +578,6 @@ fun VideoEnhancerCard(context: Context) {
     val settingsManager = remember { com.stevedaydream.promptassistant.data.SettingsManager(context) }
     val serverUrl by settingsManager.upscalerServerUrlFlow.collectAsState(initial = "https://")
 
-    // 直接監聽全域單例的狀態！不再使用 remember
     val upscalerState by UpscalerManager.upscalerState.collectAsState()
 
     var selectedVideoUri by remember { mutableStateOf<Uri?>(null) }
@@ -593,7 +670,6 @@ fun VideoEnhancerCard(context: Context) {
                     Button(
                         onClick = {
                             if (selectedVideoUri != null && serverUrl.isNotBlank() && serverUrl.startsWith("http")) {
-                                // 呼叫單例執行，徹底解決生命週期中斷問題
                                 UpscalerManager.startEnhance(context.applicationContext, serverUrl, selectedVideoUri!!)
                             } else {
                                 Toast.makeText(context, "請輸入正確的伺服器網址並選擇影片", Toast.LENGTH_SHORT).show()
@@ -666,7 +742,7 @@ fun VideoEnhancerCard(context: Context) {
                     Button(
                         onClick = { UpscalerManager.downloadFinishedVideo(state.filename, state.downloadUrl) },
                         modifier = Modifier.fillMaxWidth().height(56.dp).shadow(8.dp, spotColor = Color(0xFF10B981)),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)), // 科技綠
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, tint = Color.Black)
